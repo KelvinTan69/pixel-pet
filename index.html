@@ -1,0 +1,760 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>像素小宠物</title>
+<meta name="claude:search" content="像素风的点击养成小游戏，界面为中文，适合手机竖屏。点击小宠物得到金币，用金币喂食和升级，还能陪玩、睡觉；升级后宠物会从蛋一路进化，共六个阶段，进度自动保存。天气会随机变化（晴天、夏天、下雨、秋风、下雪），可以买衣服、换颜色、按天气换装。点树会摇落叶子，体力用完宠物会走回小屋休息。画面是草地、小屋和珊瑚色小兽。Pixel virtual pet, tamagotchi-style clicker / idle game.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+/* ========== 1. 外观：整页共用的颜色和文字 ========== */
+@font-face{font-family:Pixel;src:url(font.woff2) format("woff2");font-display:swap}
+:root{color-scheme:light;--plum:#3a1d33;--plum2:#54304b;--cream:#fff1d6;--sand:#f0d3a4;--coral:#ff7f5c;--gold:#ffc93c}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--plum);color:var(--plum);font:18px/1.45 Pixel,"PingFang SC","Microsoft YaHei",sans-serif;overflow:hidden;display:grid;grid-template-rows:minmax(0,1fr) auto;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+button,input{font:inherit;color:inherit;touch-action:manipulation}
+button{cursor:pointer;border:0}
+:focus-visible{outline:3px solid #fff;outline-offset:2px}
+h1,h2,p{margin:0;font-weight:400}
+canvas,img{image-rendering:pixelated}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+#scene{position:relative;overflow:hidden;overflow:clip;background:#8fdcd8}
+#view{position:absolute;inset:0;width:100%;height:100%}
+#pet{position:absolute;background:none;left:50%;transform:translateX(-50%)}
+canvas~.spot{position:absolute;background:none}
+#hud{position:absolute;inset:12px 16px auto;display:flex;justify-content:space-between;align-items:start;gap:10px;pointer-events:none}
+.tag{background:var(--cream);padding:7px 12px;box-shadow:0 -4px var(--plum),0 4px var(--plum),-4px 0 var(--plum),4px 0 var(--plum)}
+.tag h1{font-size:20px;line-height:1.2;white-space:nowrap}
+#xp{height:8px;background:var(--sand);margin-top:5px;width:132px;max-width:100%}
+#xp i{display:block;height:100%;background:var(--coral);width:0}
+#xpText{font-size:14px;line-height:1.2;margin-top:3px}
+#right{display:grid;gap:14px;justify-items:end}.wx{display:flex;align-items:center;gap:6px;font-size:16px;padding:4px 10px}.wx img{width:24px;height:24px}
+.coin{display:flex;align-items:center;gap:7px;font-size:24px;line-height:1.2}
+.coin img{width:24px;height:24px}
+#say{position:absolute;bottom:12px;left:16px;right:16px;text-align:center;pointer-events:none}
+#say span{display:inline-block;background:var(--plum);color:var(--cream);padding:4px 12px;font-size:16px}
+.float{position:absolute;font-size:26px;line-height:1;color:var(--gold);text-shadow:2px 0 var(--plum),-2px 0 var(--plum),0 2px var(--plum),0 -2px var(--plum);pointer-events:none;animation:up .8s steps(10) forwards}
+@keyframes up{to{transform:translateY(-70px);opacity:0}}
+</style>
+<main id="scene">
+  <canvas id="view" aria-hidden="true"></canvas>
+  <button id="pet" aria-label="点一下小宠物，得到金币"></button>
+  <button id="house" class="spot" aria-label="小屋，点一下开关灯"></button>
+  <button id="tree" class="spot" aria-label="大树，点一下摇一摇"></button>
+  <div id="hud">
+    <div class="tag"><h1><span id="name">团子</span> <span id="lv"></span></h1><div id="xp"><i></i></div><div id="xpText"></div></div>
+    <div id="right"><div class="tag coin"><img data-icon="coin" alt="金币"><span id="gold">0</span></div><div class="tag wx"><img id="wxI" alt="天气"><span id="wxN"></span></div></div>
+  </div>
+  <p id="say" aria-live="polite"><span></span></p>
+</main>
+
+<style>
+#panel{background:var(--plum);padding:14px 16px 16px}
+#panel>div{max-width:640px;margin:auto}
+#stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;color:var(--cream);font-size:16px}
+#stats p{display:flex;justify-content:space-between}
+.bar{height:14px;background:var(--plum2);margin-top:2px}
+.bar i{display:block;height:100%;background:var(--c)}
+.low{animation:blink 1s steps(2) infinite}
+@keyframes blink{50%{opacity:.45}}
+#acts{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:9px;margin-top:16px!important}
+#acts button{background:var(--cream);padding:8px 2px 6px;min-height:78px;box-shadow:inset 0 -6px var(--sand)}
+#acts button:active,.buy:active{transform:translateY(3px);box-shadow:none}
+#acts img{display:block;width:36px;height:36px;margin:0 auto 2px}
+#more{display:flex;justify-content:space-between;align-items:center;margin-top:10px!important;font-size:16px;color:var(--sand)}
+#more button{background:none;min-height:44px;padding:0 4px;color:var(--cream);text-decoration:underline;text-underline-offset:4px}
+@media(max-height:560px) and (min-width:560px){
+  body{grid-template:minmax(0,1fr)/minmax(0,1fr) 300px}
+  #panel{overflow:auto}#acts{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+</style>
+<section id="panel" aria-label="照顾宠物">
+  <div id="stats">
+    <div style="--c:#ff9d4d"><p>饱食 <span id="foodN"></span></p><div class="bar"><i id="foodB"></i></div></div>
+    <div style="--c:#ff7fa0"><p>心情 <span id="moodN"></span></p><div class="bar"><i id="moodB"></i></div></div>
+    <div style="--c:#6fd3c8"><p>体力 <span id="energyN"></span></p><div class="bar"><i id="energyB"></i></div></div>
+  </div>
+  <div id="acts">
+    <button id="bFeed"><img data-icon="berry" alt="">喂食</button>
+    <button id="bPlay"><img data-icon="ball" alt="">陪玩</button>
+    <button id="bSleep"><img data-icon="moon" alt=""><span>睡觉</span></button>
+    <button id="bShop"><img data-icon="paw" alt="">升级</button>
+    <button id="bWear"><img data-icon="shirt" alt="">衣橱</button>
+  </div>
+  <div id="more"><button id="bBook">进化图鉴</button><span id="saved">自动保存已开启</span><button id="bSet">设置</button></div>
+</section>
+
+<style>
+dialog{border:0;padding:20px 16px;width:min(480px,100%);max-width:100%;max-height:86%;overflow:auto;margin:auto auto 0;background:var(--cream);color:var(--plum);box-shadow:0 -6px var(--coral)}
+dialog::backdrop{background:#3a1d33b8}
+@media(min-width:600px){dialog{margin:auto;padding:24px}}
+dialog h2{font-size:26px;line-height:1.2}
+.top{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+.x,.plain{background:var(--sand);min-height:44px;padding:0 16px}
+.row{display:grid;grid-template-columns:48px minmax(0,1fr) auto;gap:12px;align-items:center;padding:12px 0;border-top:3px solid var(--sand)}
+.row>img{width:48px;height:48px}.row p{font-size:16px;line-height:1.35}.row p span{display:inline-block;margin-right:6px}
+.buy{background:var(--gold);min-height:48px;min-width:84px;padding:0 10px;box-shadow:inset 0 -5px #e09a1c}
+.buy:disabled{background:var(--sand);box-shadow:none;color:#7d5c66;cursor:default}
+#stages{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;text-align:center}
+#stages div{background:#bfe9dc;padding:10px 6px}
+#stages img{width:120px;height:120px;max-width:100%;display:block;margin:auto}#stages p{font-size:16px}
+.hid{filter:brightness(0) opacity(.45)}
+#look{display:grid;grid-template-columns:132px minmax(0,1fr);gap:14px;align-items:center;background:#bfe9dc;padding:8px 12px;margin-bottom:12px;font-size:16px}
+#look img{width:132px;height:132px}#look button{margin-top:8px;background:var(--cream);padding:0 10px}
+#clothes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;text-align:center}
+#clothes>div{background:#fff;padding:8px;box-shadow:inset 0 0 0 3px var(--sand);display:flex;flex-direction:column}
+#clothes>.fit{box-shadow:inset 0 0 0 3px var(--coral)}
+#clothes img{width:88px;height:88px;margin:auto}#clothes p{font-size:15px;margin-bottom:6px}
+#clothes .buy,#clothes .plain{width:100%;margin-top:auto}
+.dye{display:flex;margin-bottom:4px}.dye button{flex:1;height:44px;background:none;padding:8px 2px}
+.dye i{display:block;height:100%;background:var(--c);box-shadow:inset 0 0 0 2px var(--plum)}.dye [aria-pressed=true] i{box-shadow:inset 0 0 0 2px var(--plum),0 5px var(--coral)}
+#evo{text-align:center}#evo img{width:200px;height:200px;display:block;margin:4px auto}
+#evo .buy{margin-top:16px;width:100%}
+#set label{display:block;margin-bottom:4px}
+.line{display:flex;gap:10px;margin-bottom:16px;flex-wrap:wrap}
+input{flex:1;background:#fff;border:3px solid var(--plum);padding:0 10px;min-height:48px;border-radius:0;user-select:text;-webkit-user-select:text}
+</style>
+<dialog id="feed" aria-labelledby="h1"><div class="top"><h2 id="h1">喂点什么？</h2><button class="x">关闭</button></div><div class="list"></div></dialog>
+<dialog id="shop" aria-labelledby="h2"><div class="top"><h2 id="h2">升级</h2><button class="x">关闭</button></div><div class="list"></div></dialog>
+<dialog id="closet" aria-labelledby="h5"><div class="top"><h2 id="h5">衣橱</h2><button class="x">关闭</button></div>
+  <div id="look"><img alt="现在的打扮"><div><p></p><button class="plain" id="bAuto"></button></div></div><div id="clothes"></div></dialog>
+<dialog id="book" aria-labelledby="h3"><div class="top"><h2 id="h3">进化图鉴</h2><button class="x">关闭</button></div><div id="stages"></div></dialog>
+<dialog id="evo" aria-labelledby="evoT"><h2 id="evoT"></h2><img alt=""><p></p><button class="buy x2">太棒了</button></dialog>
+<dialog id="set" aria-labelledby="h4"><div class="top"><h2 id="h4">设置</h2><button class="x">关闭</button></div>
+  <label for="newName">宠物名字</label>
+  <div class="line"><input id="newName" maxlength="6" autocomplete="off"><button class="plain" id="bName">改名</button></div>
+  <div class="line"><button class="plain" id="bSound"></button><claude-share style="--claude-height:44px;--claude-radius:0;--claude-background:#f0d3a4;--claude-color:#3a1d33"></claude-share></div>
+</dialog>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+
+/* ========== 2. 数值设定：想调难度，改这里就好 ========== */
+const STAGES = [                       // 到达 lv 级就进化
+  {lv:1,  name:'神秘蛋', text:'里面好像有谁在偷看你。'},
+  {lv:3,  name:'芽团',   text:'头上冒出了一片小叶子。'},
+  {lv:8,  name:'花耳兽', text:'长出了长耳朵和毛尾巴。'},
+  {lv:15, name:'森冠灵', text:'戴上了会开花的森林王冠。'},
+  {lv:25, name:'月羽灵', text:'月光染蓝了它的毛，背上长出了翅膀。'},
+  {lv:40, name:'星空守护者', text:'星星落在它身上，金色王冠闪闪发光。'}
+];
+const FOODS = [                        // 价格、加多少饱食、心情、经验
+  {icon:'cookie', name:'小饼干', cost:8,   food:15, mood:2,  xp:4},
+  {icon:'berry',  name:'甜莓果', cost:30,  food:35, mood:8,  xp:14},
+  {icon:'cake',   name:'草莓蛋糕', cost:100, food:70, mood:25, xp:45}
+];
+const UPGRADES = [                     // base 是起价，每买一次贵 grow 倍
+  {key:'power', icon:'paw',  name:'摸摸手法', base:40,  grow:1.6, text:n=>`每次点击的基础金币：${n+1}`},
+  {key:'bell',  icon:'bell', name:'招财铃铛', base:120, grow:1.7, text:n=>`每秒自动得到 ${n} 金币，离开时按四分之一算`}
+];
+const WEATHERS = {                     // 随机天气，tip 是换装提示
+  sunny:{name:'晴天', come:'天晴了，花都开了！',     tip:'戴上花环，晴天金币更多'},
+  summer:{name:'夏天', come:'夏天到了，太阳好大！',  tip:'天气好热，草帽和墨镜最合适'},
+  rain:{name:'下雨', come:'下雨了，滴答滴答。',      tip:'下雨了，给它穿雨衣吧'},
+  wind:{name:'秋风', come:'秋风吹来，叶子飞起来了。', tip:'秋天风大，披风和贝雷帽最合适'},
+  snow:{name:'下雪', come:'下雪了，好冷呀！',        tip:'好冷，给它戴帽子围围巾吧'}
+};
+const WEATHER_SECONDS = 180;           // 每种天气持续多少秒
+const CLOTHES = {                      // slot：head 戴头上，body 穿身上；dye 是默认颜色编号
+  wreath:{name:'小花环', slot:'head', wx:'sunny', cost:30, dye:3},
+  bow:{name:'小领结', slot:'body', wx:'sunny', cost:40, dye:2},
+  straw:{name:'草帽', slot:'head', wx:'summer', cost:60, dye:1},
+  shades:{name:'墨镜', slot:'body', wx:'summer', cost:80, dye:2},
+  rainhat:{name:'雨帽', slot:'head', wx:'rain', cost:60, dye:1},
+  coat:{name:'雨衣', slot:'body', wx:'rain', cost:120, dye:1},
+  beret:{name:'贝雷帽', slot:'head', wx:'wind', cost:80, dye:3},
+  cape:{name:'披风', slot:'body', wx:'wind', cost:120, dye:3},
+  beanie:{name:'毛线帽', slot:'head', wx:'snow', cost:80, dye:2},
+  scarf:{name:'围巾', slot:'body', wx:'snow', cost:100, dye:2}
+};
+const DYES = [['#ff6b6b','#c23d55','红'],['#ffc93c','#d9931f','黄'],['#4fb8c9','#2f8296','蓝'],['#a583dc','#7150a8','紫'],['#fff6ea','#cbb9a8','白']];
+const CRY_BELOW = 20, WHITE_BELOW = 5; // 体力低于 20 哭，低于 5 变白
+const FIT_BONUS = .25;                 // 每件适合天气的衣服，点击金币 +25%
+const TAP_ENERGY = .5, PLAY_ENERGY = 15, OFFLINE_HOURS = 4;
+const needXp = lv => 20 + lv * 15;     // 升到下一级要多少经验
+
+/* ========== 3. 游戏状态：所有进度都在这一个对象里 ========== */
+const NEW_GAME = {name:'团子', gold:0, lv:1, xp:0, food:70, mood:70, energy:100,
+                  sleeping:false, power:0, bell:0, sound:true, time:0, acted:0,
+                  weather:'sunny', wxLeft:WEATHER_SECONDS, home:false, head:'', body:'', autoWear:true, closet:{}};   // closet：有哪些衣服、什么颜色
+let s = {...NEW_GAME, closet:{}};
+
+/* ========== 4. 存档：浏览器里存一份，能用云端时再存一份 ========== */
+const KEY = 'pixel-pet-save';
+const clean = o => {                   // 只收下类型正确的内容，坏存档不会弄坏游戏
+  const r = {...NEW_GAME};
+  for (const k in r) if (o && typeof o[k] === typeof r[k] && (typeof r[k] !== 'number' || (isFinite(o[k]) && o[k] >= 0))) r[k] = o[k];
+  for (const k of ['food','mood','energy']) r[k] = Math.min(100, r[k]);
+  for (const k of ['lv','power','bell']) r[k] = Math.floor(r[k]);
+  r.closet = {};
+  for (const k in CLOTHES) { const n = o?.closet?.[k]; if (Number.isInteger(n) && DYES[n]) r.closet[k] = n; }
+  for (const k of ['head','body']) if (!(r[k] in r.closet) || CLOTHES[r[k]].slot !== k) r[k] = '';
+  if (r.home) r.sleeping = true;
+  if (!Object.hasOwn(WEATHERS, r.weather)) r.weather = 'sunny';
+  r.lv = Math.max(1, r.lv); r.name = r.name.slice(0, 6) || '团子';
+  return r;
+};
+let cloud = null, cloudReady = false, dirty = false, writing = false, bootActed = 0;
+function save() {
+  s.time = Date.now();
+  try { localStorage.setItem(KEY, JSON.stringify(s)); $('saved').textContent = '进度已自动保存'; }
+  catch { $('saved').textContent = cloudReady ? '进度已自动保存' : '此浏览器不能存档'; }
+}
+function load() {
+  try { const t = localStorage.getItem(KEY); if (t) { s = clean(JSON.parse(t)); bootActed = s.acted; return true; } } catch {}
+  return false;
+}
+async function pushCloud() {           // 有新操作才上传，一次只传一份
+  if (!cloudReady || !dirty || writing) return;
+  writing = true; dirty = false;
+  try { await cloud.set({...s}); } catch { dirty = true; }
+  writing = false;
+}
+async function pullCloud() {           // 云端比本机新，就用云端的
+  if (!cloud || dirty && cloudReady) return;
+  try {
+    const snap = await cloud.get();
+    if (snap.metadata?.fromCache) return;
+    const c = snap.exists ? clean(snap.data()) : null;
+    if (c && c.acted > (cloudReady ? s.acted : bootActed)) { s = c; away(); stageShown = stage(); walkAt = 0; dirty = false; save(); render(); }
+    else if (s.acted && (!c || s.acted > c.acted)) dirty = true;
+    cloudReady = true;
+  } catch {}
+}
+async function startCloud() {
+  if (!window.claude?.use) return;     // 放到别的网站时没有云端，只用本机存档
+  const [db, user] = await Promise.all([window.claude.use('db'), window.claude.use('user')]);
+  const id = db && user && await user.id();
+  if (!id) return;
+  cloud = db.doc('data/users/' + id + '/save');
+  await pullCloud();
+}
+
+/* ========== 5. 玩法规则 ========== */
+const stage = () => STAGES.findLastIndex(t => s.lv >= t.lv);
+const add = (k, n) => s[k] = Math.max(0, Math.min(100, s[k] + n));
+const price = u => Math.round(u.base * u.grow ** s[u.key]);
+const happy = () => Math.min(s.food, s.mood, s.energy) >= 60;
+const fits = () => ['head','body'].filter(k => s[k] && CLOTHES[s[k]].wx === s.weather).length;
+const outfit = () => ['body','head'].filter(k => s[k]).map(k => [s[k], s.closet[s[k]]]);
+function dressUp() {                   // 自动换上适合现在天气的衣服
+  if (s.autoWear) for (const k in s.closet) if (CLOTHES[k].wx === s.weather) s[CLOTHES[k].slot] = k;
+}
+function nextWeather() {               // 随机抽一种和现在不同的天气
+  const list = Object.keys(WEATHERS).filter(k => k !== s.weather);
+  s.weather = list[Math.floor(Math.random() * list.length)]; s.wxLeft = WEATHER_SECONDS;
+  dressUp(); say(WEATHERS[s.weather].come);
+  if ($('closet').open) openCloset();
+}
+let stageShown = 0, act = '', actUntil = 0, squash = 0, ballT = 0, note = '', noteUntil = 0;
+
+const say = t => { note = t; noteUntil = Date.now() + 2600; };
+const doing = (name, ms) => { act = name; actUntil = Date.now() + ms; };
+const done = () => { dirty = true; s.acted = Date.now(); save(); render(); };
+
+function gainXp(n) {
+  s.xp += n;
+  let up = false;
+  while (s.xp >= needXp(s.lv)) { s.xp -= needXp(s.lv); s.lv++; s.gold += s.lv * 10; up = true; }
+  if (!up) return;
+  say(`升到 ${s.lv} 级，奖励 ${s.lv * 10} 金币！`); beep([523,659,784], .09); burst(16);
+  if (stage() > stageShown) evolve();
+}
+function evolve() {
+  stageShown = stage();
+  const t = STAGES[stageShown];
+  for (const d of document.querySelectorAll('dialog[open]')) d.close();
+  $('evoT').textContent = `进化成${t.name}了！`;
+  $('evo').querySelector('img').src = petImage(stageShown, 'happy').toDataURL();
+  $('evo').querySelector('p').textContent = `${t.text}现在每次点击的金币变成 ${stageShown + 1} 倍。`;
+  const ok = $('evo').querySelector('button'); ok.disabled = true; setTimeout(() => ok.disabled = false, 700);   // 防止连点时误关
+  $('evo').showModal(); beep([392,523,659,784,1047], .13);
+}
+let walkAt = 0;                        // 什么时候开始走路，0 表示没在走
+const WALK_MS = 2400;
+const walking = () => Date.now() - walkAt < (calm.matches ? 0 : WALK_MS);
+function goHome() {                    // 体力用完：走回小屋，在家睡觉恢复得更快
+  if (s.home) return;
+  s.home = s.sleeping = true; walkAt = Date.now(); act = ''; actUntil = 0;
+  say(`${s.name}没力气了，走回家休息。`); beep([330,294,262,220], .2);
+}
+function wake() {                      // 醒来；如果在家里，就走出来
+  if (s.home) { s.home = false; walkAt = Date.now(); }
+  s.sleeping = false;
+}
+let shake = 0, lamp = false, drops = [];
+const DROPS = {                        // 摇树时掉什么颜色的东西、说什么话
+  sunny:[['#ff9fb8','#ffd0dc','#5dbb63'], '花瓣和叶子飘下来了！'],
+  summer:[['#9bd75a','#4f9c3f','#ff5d6c'], '叶子和小红果掉下来了！'],
+  rain:[['#4fbdf0','#c5e8f8','#478a62'], '哗啦，树上的雨水洒下来了！'],
+  wind:[['#e0702f','#ffbf5c','#c94f3a'], '落叶哗啦啦地飘！'],
+  snow:[['#ffffff','#d5e5ee','#eef6fa'], '扑通，树上的雪掉下来了！']
+};
+function shakeTree() {
+  const [colors, words] = DROPS[s.weather]; shake = 1;
+  for (let i = 0; i < 14 && drops.length < 90; i++) drops.push({x:place.tx + (Math.random() - .5) * 20, y:place.ground - 24 + Math.random() * 14, end:place.ground + 3 + Math.random() * 12, v:14 + Math.random() * 16, p:Math.random() * 6, life:4, c:colors[i % 3]});
+  say(words); beep([220,262,233], .05); render();
+}
+function knock() {                     // 点小屋：开灯、关灯
+  if (s.home) say(`${s.name}在家里休息，体力满了就会出来。`);
+  else { lamp = !lamp; say(lamp ? '小屋的灯亮了。' : '小屋的灯关了。'); }
+  beep([196,196], .08); render();
+}
+function tap(x, y) {
+  if (walking()) return;
+  if (s.home) { knock(); return; }
+  if (s.sleeping) { say('嘘，它睡着了。'); render(); return; }
+  const tired = s.energy < 10 || s.food < 10;
+  const gain = tired ? 1 : Math.round((s.power + 1) * (stage() + 1) * (happy() ? 1.5 : 1) * (1 + fits() * FIT_BONUS));
+  const was = s.energy;
+  s.gold += gain; add('energy', -TAP_ENERGY); squash = 1;
+  if (tired) say(s.energy < WHITE_BELOW ? '它累得脸色发白了，快让它睡觉！' : s.energy < 10 ? '它太累了，让它睡一会儿吧。' : '它饿得没力气了，喂点东西吧。');
+  float('+' + gain, x, y); burst(3); 
+  if (was >= WHITE_BELOW && s.energy < WHITE_BELOW) beep([294,262,220,196], .18);
+  else if (was >= CRY_BELOW && s.energy < CRY_BELOW) { say('呜呜……它累哭了，让它睡一会儿吧。'); beep([440,392,440,349], .13); }
+  else beep([660 + Math.random() * 120], .04);
+  gainXp(Math.max(1, stage())); if (s.energy <= 0) goHome(); done();
+}
+function feed(f) {
+  if (s.gold < f.cost) return;
+  if (s.food >= 98) { say('它已经吃饱啦。'); $('feed').close(); render(); return; }
+  s.gold -= f.cost; add('food', f.food); add('mood', f.mood); wake();
+  $('feed').close(); doing('eat', 1500); say(`${s.name}吃了${f.name}，真香！`); beep([330,392,330,440], .08);
+  gainXp(f.xp); done();
+}
+function play() {
+  if (walking()) return;
+  if (s.energy < PLAY_ENERGY) say('体力不够，先睡一觉吧。');
+  else if (Date.now() < actUntil) return;
+  else { wake(); add('energy', -PLAY_ENERGY); add('mood', 25); add('food', -4); ballT = 1;
+    doing('play', 1800); say(`${s.name}追着球跑来跑去！`); beep([523,587,659,587,784], .1); gainXp(12); }
+  done();
+}
+function sleep() {
+  if (walking()) return;
+  if (!s.sleeping && s.energy >= 99) say('它现在精神很好，睡不着。');
+  else { if (s.sleeping) wake(); else s.sleeping = true; say(s.sleeping ? '晚安，睡觉会恢复体力。' : '早上好！'); beep(s.sleeping ? [440,330,262] : [262,392,523], .13); }
+  done();
+}
+function buy(u) {
+  if (s.gold < price(u)) return;
+  s.gold -= price(u); s[u.key]++; beep([784,1047], .07); done();
+}
+function pass(sec) {                   // 时间过去 sec 秒，宠物会发生什么
+  if (s.sleeping) { add('energy', sec * (s.home ? 6 : 4)); if (s.energy >= 100) { wake(); say('睡饱了，精神满满！'); } }
+  add('food', -sec / 12); add('mood', -sec / 15);
+  s.gold += s.bell * sec;
+  if (s.energy <= 0 && !s.sleeping && Date.now() > actUntil) goHome();
+  s.wxLeft -= sec; if (s.wxLeft <= 0) nextWeather();
+}
+function away() {                      // 离开期间的变化，最多算 4 小时，数值不会低于 30，铃铛按四分之一算
+  if (!s.time) return;
+  const sec = Math.floor(Math.max(0, Math.min((Date.now() - s.time) / 1000, OFFLINE_HOURS * 3600)));
+  if (sec < 5) return;
+  const low = {food:Math.min(s.food, 30), mood:Math.min(s.mood, 30)}, before = s.gold;
+  pass(sec);
+  s.gold = before + Math.floor((s.gold - before) / 4);
+  for (const k in low) s[k] = Math.max(s[k], low[k]);
+  say(s.gold > before ? `欢迎回来！铃铛帮你赚了 ${short(s.gold - before)} 金币。` : '欢迎回来！');
+}
+
+/* ========== 6. 画像素图：先涂色块，再自动描边 ========== */
+const INK = '#3a1d33';
+function grid(n, draw, line = INK) {
+  const g = Array(n * n).fill('');
+  const put = (x, y, c) => { x = Math.round(x); y = Math.round(y); if (x >= 0 && y >= 0 && x < n && y < n) g[y * n + x] = c; };
+  const p = {
+    dot:put,
+    tint:f => g.forEach((v, i) => { if (v && v !== line) g[i] = f(i % n, i / n | 0, v) || v; }),   // 给已有的像素换色
+    layer:f => { const under = g.slice(); g.fill(''); f(); p.line(); under.forEach((v, i) => g[i] ||= v); },   // 在上面叠一层带描边的东西
+    box:(x, y, w, h, c) => { for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) put(x + i, y + j, c); },
+    // 椭圆：c 主色，d 右下阴影，l 左上高光
+    oval:(cx, cy, rx, ry, c, d, l) => {
+      for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+        const u = (x - cx) / rx, v = (y - cy) / ry;
+        if (u * u + v * v <= 1) put(x, y, d && (u + .25) ** 2 + (v + .3) ** 2 > .92 ? d : l && (u + .4) ** 2 + (v + .5) ** 2 < .13 ? l : c);
+      }
+    },
+    line:() => {                       // 给已画好的部分描一圈边
+      const o = g.map(v => v === line ? '' : v);
+      for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (!g[y * n + x] &&
+        (x && o[y * n + x - 1] || x < n - 1 && o[y * n + x + 1] || y && o[(y - 1) * n + x] || y < n - 1 && o[(y + 1) * n + x])) g[y * n + x] = line;
+    }
+  };
+  draw(p);
+  const c = document.createElement('canvas'); c.width = c.height = n;
+  const k = c.getContext('2d');
+  g.forEach((v, i) => { if (v) { k.fillStyle = v; k.fillRect(i % n, i / n | 0, 1, 1); } });
+  return c;
+}
+const A = '#ff8a66', B = '#e25d48', C = '#ffb899', D = '#ffeccb', L = '#5dbb63', M = '#3c8f55', P = '#ff9fb8', W = '#ffffff', Y = '#ffc93c';
+const cache = {};
+const PALE = {[A]:'#f8f5fa', [B]:'#cdc5d6', [C]:W, [D]:W, [P]:'#e2dbe9', [L]:'#e3ebe4', [M]:'#b9c6bd', [Y]:'#f1ead6', '#e8c08d':'#cdc5d6', '#8a5a3c':'#b9aeb4', '#e09a1c':'#cfc4ac'};
+// 每个阶段的穿衣位置：hy 帽檐高度，r 帽子半宽，ny 领口高度，hw 身体半宽
+const FIT = [{hy:18,r:8,ny:37,hw:9}, {hy:21,r:9,ny:37,hw:11}, {hy:15.5,r:8,ny:32,hw:10}, {hy:14,r:8,ny:30,hw:11}];   // 后面的阶段沿用最后一组
+const LATE = {                         // 最后两个阶段：同一个身体换颜色
+  4:{[A]:'#62c4d6', [B]:'#3b8fb0', [C]:'#b5ecf0', [D]:'#f4fbff', [P]:'#ffc2dc'},
+  5:{[A]:'#7f74da', [B]:'#5246a6', [C]:'#b9b0f5', [D]:'#fff0c4', [P]:'#ff9fd0', [L]:'#ffe38a', [M]:'#e0a63c', '#8a5a3c':'#e0a63c'}
+};
+const WEAR = {                         // 每件衣服怎么画，c 主色，d 暗色
+  wreath:(p, f, c) => { for (let i = -3; i <= 3; i++) { const x = 21.5 + i * f.r / 2.8, y = f.hy - 2 + i * i * .35; p.oval(x, y, 1.9, 1.9, i % 2 ? L : c); if (i % 2 === 0) p.dot(x, y, i ? Y : W); } },
+  straw:(p, f, c, d) => { p.oval(21.5, f.hy - 3.5, f.r - 1, 5, c, d); p.oval(21.5, f.hy, f.r + 5, 2.2, c, d); p.box(22.5 - f.r, f.hy - 3, f.r * 2 - 2, 2, '#b8475a'); },
+  rainhat:(p, f, c, d) => { p.oval(21.5, f.hy - 3, f.r, 5.5, c, d, W); p.oval(21.5, f.hy, f.r + 3, 1.9, c, d); p.box(22 - f.r, f.hy - 2, f.r * 2 - 1, 1, d); },
+  beret:(p, f, c, d) => { p.box(19, f.hy - 7, 2, 3, d); p.oval(20, f.hy - 2, f.r + 2, 3.8, c, d); },
+  beanie:(p, f, c, d) => { p.oval(21.5, f.hy - 9, 2.4, 2.4, W); p.oval(21.5, f.hy - 2.5, f.r, 5.5, c, d); p.box(21 - f.r, f.hy - 1, f.r * 2 + 2, 3, W); for (let x = 22 - f.r; x < 22 + f.r; x += 3) p.box(x, f.hy - 1, 1, 3, d); },
+  bow:(p, f, c, d) => { p.oval(18, f.ny + 1, 3, 2.3, c, d); p.oval(25, f.ny + 1, 3, 2.3, c, d); p.box(21, f.ny, 2, 3, d); },
+  scarf:(p, f, c, d) => { p.box(25, f.ny, 4, 7, c); p.box(25, f.ny + 4, 4, 1, W); p.oval(21.5, f.ny, f.hw, 2.1, c, d); for (let x = 24 - f.hw; x < 19 + f.hw; x += 5) p.box(x, f.ny - 1, 2, 3, W); },
+  coat:(p, f, c, d) => { p.tint((x, y) => y >= f.ny && y < 40 && Math.abs(x - 21.5) <= f.hw + 1 ? (y === f.ny || x > 26 + f.hw / 4 || y === 39 ? d : c) : 0); p.box(21, f.ny, 2, 40 - f.ny, d); p.box(19, f.ny + 2, 1, 1, W); p.box(19, f.ny + 4, 1, 1, W); },
+  cape:(p, f, c, d) => { p.tint((x, y) => y >= f.ny - 1 && y < 41 && Math.abs(x - 21.5) <= f.hw + 1 && Math.abs(x - 21.5) > 2.5 + (y - f.ny) * .35 ? (x > 24 + f.hw / 2 || y === f.ny + 1 ? d : c) : 0); p.box(20, f.ny, 4, 1, d); p.box(21, f.ny, 2, 2, Y); }
+};
+function petImage(st, face, pale = false, wear = []) {   // 阶段、表情、是否变白、穿着
+  return cache[[st, face, pale, wear.join()].join('|')] ||= grid(44, p => {
+    const pair = (f) => { f(1); f(-1); }, X = (d, k) => 21.5 + d * k;
+    let ey = 27, gap = 5;              // 眼睛的高度和间距
+    if (st === 0) {
+      p.oval(21.5, 28, 10.5, 13.5, D, '#e8c08d', W);
+      p.oval(15, 20, 2.4, 2.4, A); p.oval(27, 18.5, 2, 2, A); p.oval(29, 35, 2.6, 2.6, A); p.oval(14, 36, 2, 2, A);
+      p.line(); ey = 28; gap = 4;
+    } else if (st === 1) {
+      pair(d => p.oval(X(d, 6), 40, 3, 2, B));
+      p.oval(21.5, 30, 12.5, 10.8, A, B, C);
+      pair(d => p.oval(X(d, 9), 20.5, 3, 3, A, B));
+      p.oval(21.5, 34.5, 7, 5, D);
+      p.line();
+      p.box(21, 14, 2, 5, M); p.oval(17.5, 12.5, 4, 2.3, L, M); p.oval(26, 11.5, 4, 2.3, L, M); p.line();
+      ey = 28;
+    } else if (st === 2) {
+      p.oval(35, 32, 5, 4.2, A, B, C); p.oval(38, 28.5, 3.2, 3.2, D); p.line();
+      pair(d => { p.oval(X(d, 9.5), 12, 3.6, 9, A, B); p.oval(X(d, 9.5), 12.5, 1.5, 6, P); });
+      pair(d => p.oval(X(d, 6), 41, 3.6, 2, B));
+      p.oval(21.5, 35, 9.5, 6.8, A, B); p.oval(21.5, 36, 5.5, 5, D); p.line();
+      p.oval(21.5, 23, 12.5, 9.5, A, B, C); p.oval(21.5, 27.5, 7, 4, D); p.line();
+      for (const [x, y] of [[-3,0],[3,0],[0,-3],[0,3]]) p.oval(29 + x, 14 + y, 2, 2, P);
+      p.oval(29, 14, 1.5, 1.5, Y); p.line();
+      ey = 23; gap = 6;
+    } else {
+      if (st > 3) { pair(d => { p.oval(X(d, 15), 25, 5.6, 7.5, D, '#cfe0ef', W); p.oval(X(d, 13), 32, 4.5, 5, D, '#cfe0ef'); }); p.line(); }   // 翅膀
+      if (st > 4) { p.oval(7.5, 33, 6, 5, A, B, C); p.oval(4, 27.5, 3.6, 4.4, D); p.line(); }   // 第二条尾巴
+      p.oval(35.5, 33, 6, 5, A, B, C); p.oval(39, 27.5, 3.6, 4.4, D); p.line();
+      pair(d => {                      // 树枝王冠
+        p.box(d > 0 ? 27 : 15, 5, 2, 9, '#8a5a3c'); p.box(d > 0 ? 29 : 11, 8, 4, 2, '#8a5a3c');
+        p.oval(X(d, 6.5), 3.5, 2.6, 2.2, L, M); p.oval(X(d, 12.5), 8.5, 2.6, 2.4, P); p.dot(X(d, 12.5), 8.5, Y);
+      });
+      p.line();
+      pair(d => { p.oval(X(d, 13.5), 18, 5, 3.6, A, B); p.oval(X(d, 14), 18, 2.6, 1.6, P); });
+      pair(d => p.oval(X(d, 6.5), 41, 4, 2, B));
+      p.oval(21.5, 34.5, 11, 7.6, A, B); p.line();
+      p.oval(21.5, 21, 12, 9.2, A, B, C); p.oval(21.5, 25, 7, 4, D); p.line();
+      pair(d => p.oval(X(d, 5), 32.5, 5.4, 3, D)); p.oval(21.5, 34.5, 4.5, 4, D);
+      p.oval(21.5, 13, 2.6, 2.6, Y, '#e09a1c');
+      if (st > 4) for (const [x, y] of [[14,34],[28,37],[16,38],[30,33],[12,17],[31,16]]) { p.box(x - 1, y, 3, 1, Y); p.box(x, y - 1, 1, 3, Y); }
+      if (LATE[st] && !pale) p.tint((x, y, v) => LATE[st][v]);
+      ey = 21; gap = 6;
+    }
+    if (pale) p.tint((x, y, v) => PALE[v]);
+    for (const [k, n] of wear) if (WEAR[k]) { const go = () => WEAR[k](p, FIT[Math.min(st, 3)], ...DYES[n]); k === 'coat' || k === 'cape' ? go() : p.layer(go); }
+    const cry = face === 'cry0' || face === 'cry1', tear = '#4fbdf0';
+    pair(d => {
+      const x = Math.round(X(d, gap) - (d > 0 ? 0 : 1));
+      if (face === 'sleep' || face === 'blink') p.box(x - 1, ey + 1, 4, 1, INK);
+      else if (face === 'happy') { p.box(x, ey - 1, 2, 1, INK); p.dot(x - 1, ey, INK); p.dot(x + 2, ey, INK); }
+      else { p.box(x - 1, ey - 2, 3, 4, INK); p.dot(x - 1, ey - 2, W); if (face === 'sad') p.box(x - 1, ey - 3, 3, 1, B); }
+      p.box(x + (d > 0 ? 2 : -3), ey + 3, 3, 1, pale ? '#c9d3e6' : P);
+      if (cry) { p.dot(x + 1, ey, W); p.box(x - 1, ey + 2, 3, face === 'cry1' ? 6 : 4, tear); p.box(x - 1, ey + (face === 'cry1' ? 4 : 2), 1, 2, W); }
+    });
+    const m = ey + 3;
+    if (face === 'eat') { p.box(20, m, 4, 3, INK); p.box(21, m + 2, 2, 1, P); }
+    else if (face === 'happy') { p.box(20, m, 4, 2, INK); p.box(21, m + 1, 2, 1, P); }
+    else if (cry) { p.box(20, m, 4, 1, INK); p.box(19, m + 1, 6, 2, INK); p.box(21, m + 2, 2, 1, '#e25d48'); }
+    else if (face === 'sad') { p.box(21, m, 2, 1, INK); p.dot(20, m + 1, INK); p.dot(23, m + 1, INK); }
+    else { p.dot(20, m, INK); p.box(21, m + 1, 2, 1, INK); p.dot(23, m, INK); }
+    const sh = wear.find(q => q[0] === 'shades');
+    if (sh && face !== 'sleep') p.layer(() => { const [c, d] = DYES[sh[1]]; pair(e => { const x = Math.round(X(e, gap)) - (e > 0 ? 2 : 3); p.box(x, ey - 2, 6, 4, c); p.box(x + 1, ey - 1, 4, 2, d); p.box(x + 1, ey - 1, 1, 1, W); }); p.box(20, ey - 1, 4, 1, c); });
+  });
+}
+const ICONS = {
+  sunny:p => { for (const [x, y] of [[7,0],[7,13],[0,7],[13,7],[2,2],[12,2],[2,12],[12,12]]) p.box(x, y, 2, 2, '#ff9d4d'); p.oval(7.5, 7.5, 4, 4, Y, '#e09a1c'); },
+  summer:p => { p.oval(7.5, 4, 6, 3.6, '#ff6b6b', '#c23d55', '#ffb0b4'); p.box(2, 5, 12, 3, '#ff6b6b'); p.box(3, 8, 10, 1, W); p.box(4, 9, 8, 1, L); p.box(7, 10, 2, 5, '#dfa25b'); p.dot(5, 5, INK); p.dot(8, 4, INK); p.dot(11, 5, INK); },
+  rain:p => { p.oval(5, 6, 4, 3.4, '#b9cbd6'); p.oval(10, 5, 4, 4, '#d7e3ea'); p.box(2, 7, 12, 2, '#b9cbd6'); for (const x of [3,7,11]) p.box(x, 11, 2, 3, '#4fbdf0'); },
+  wind:p => { p.oval(8, 7, 5, 4.6, '#f0913e', '#c9632b'); p.box(3, 11, 3, 2, '#8a5a3c'); for (let i = 0; i < 7; i++) p.dot(5 + i, 10 - i, '#8a5a3c'); },
+  snow:p => { p.oval(7.5, 10.5, 4.6, 4, W, '#c3d6e3'); p.oval(7.5, 4.5, 3.2, 3, W, '#c3d6e3'); p.dot(6, 4, INK); p.dot(9, 4, INK); p.box(4, 7, 8, 1, '#ff6b6b'); },
+  shirt:p => { p.box(1, 3, 14, 4, '#4fb8c9'); p.box(4, 3, 8, 11, '#4fb8c9'); p.box(11, 5, 1, 9, '#2f8296'); p.box(6, 3, 4, 2, D); p.box(4, 9, 8, 2, W); },
+  coin:p => { p.oval(7.5, 7.5, 6, 6, Y, '#e09a1c', '#fff1b0'); p.box(7, 5, 2, 6, '#b06f12'); },
+  cookie:p => { p.oval(7.5, 8, 6, 5.6, '#dfa25b', '#b97838', '#f2c388'); for (const [x, y] of [[5,7],[9,5],[10,10],[6,11]]) p.box(x, y, 2, 1, '#6d3b2a'); },
+  berry:p => { p.oval(5, 10, 4, 4, '#ff5d6c', '#c93856', '#ffb0b4'); p.oval(11, 9.5, 3.6, 4, '#ff5d6c', '#c93856', '#ffb0b4'); p.box(7, 3, 1, 4, M); p.oval(10.5, 3, 3, 1.6, L); },
+  cake:p => { p.box(2, 8, 12, 6, '#ffe3b3'); p.box(2, 10, 12, 1, P); p.box(2, 6, 12, 3, W); p.box(4, 9, 2, 1, W); p.box(10, 9, 2, 1, W); p.oval(7.5, 4, 2, 2, '#ff5d6c'); },
+  ball:p => { p.oval(7.5, 7.5, 6, 6, '#6fd3c8', '#3d9f9c', W); p.box(2, 7, 12, 2, W); p.box(7, 2, 2, 12, A); },
+  moon:p => { p.oval(7.5, 7.5, 6, 6, '#ffe38a', '#e0a63c'); p.oval(10.5, 5.5, 4.5, 4.5, ''); },
+  paw:p => { p.oval(7.5, 10.5, 4.4, 3.4, A, B); for (const [x, y] of [[2.5,7],[5.5,3.5],[9.5,3.5],[12.5,7]]) p.oval(x, y, 1.5, 1.9, A); },
+  bell:p => { p.oval(7.5, 6.5, 4.4, 4.6, Y, '#e09a1c', '#fff1b0'); p.box(3, 8, 10, 3, Y); p.box(2, 11, 12, 1, '#e09a1c'); p.box(7, 12, 2, 2, B); }
+};
+const icon = name => cache['i' + name] ||= grid(16, p => { ICONS[name](p); p.line(); }).toDataURL();
+
+/* ========== 7. 场景和动画 ========== */
+const cv = $('view'), ctx = cv.getContext('2d');
+let w = 0, h = 0, unit = 4, backs = {};
+const calm = matchMedia('(prefers-reduced-motion:reduce)');
+const rnd = i => { const v = Math.sin(i * 127.1 + 3) * 43758.5; return v - Math.floor(v); };   // 固定的"假随机"
+const SKIES = {                        // 每种天气的白天和夜晚配色，没写的用晴天的
+  sunny:[{}, {}],
+  summer:[{sky:['#3fb9e6','#70cfee','#a9e4ee','#fff0ae'], sun:'#ffd23f', near:'#6cbc4c', lit:'#9bd75a', dirt:'#4f9c3f'}, {}],
+  rain:[{sky:['#64849a','#7b98a9','#93adb8','#aec1c4'], far:'#7ba09f', mid:'#5c9583', near:'#478a62', lit:'#62a673', dirt:'#357351'}, {sky:['#262a45','#313753','#414a66','#56607a']}],
+  wind:[{sky:['#8ecad6','#c3dccb','#f6deab','#ffc488'], far:'#cfa98c', mid:'#dd9850', near:'#cfa548', lit:'#ecca68', dirt:'#a87c34', tree:['#c9632b','#f0913e','#ffbf5c']}, {far:'#5c4a6a', mid:'#6b5060', near:'#6b5748', lit:'#86704f', dirt:'#54453f', tree:['#6e3f45','#8d5548','#a87050']}],
+  snow:[{sky:['#9cc3dc','#b7d4e6','#d2e5ef','#eef4f7'], sun:'#fff3c4', far:'#adc8da', mid:'#c6dbe7', near:'#e6f0f6', lit:W, dirt:'#bdd2e0', tree:['#9dbccd','#d5e5ee',W]}, {far:'#4f5685', mid:'#646f9c', near:'#8391b8', lit:'#a3b0d1', dirt:'#6b789f', tree:['#5a6790','#8391b8','#b4c0dc']}]
+};
+function palette(night, wx) {
+  const pal = night ? {sky:['#2d2350','#3b2d63','#553d78','#7a5189'], sun:'#ffe9b0', far:'#4a4674', mid:'#38506b', near:'#2f5a5c', lit:'#3c6f68', dirt:'#274a50', wall:'#8d7796', roof:'#7c3d5c', glow:'#ffd469'}
+    : {sky:['#7fd4dc','#9fe0dc','#c5ecd8','#ffeec4'], sun:'#ffdf6b', far:'#93cfc0', mid:'#6dbd93', near:'#57ab62', lit:'#83ca6a', dirt:'#459254', wall:'#fff1d6', roof:'#ff7f5c', glow:'#7ac6cf'};
+  Object.assign(pal, SKIES[wx][+night]);
+  pal.tree ||= [pal.dirt, pal.near, pal.lit];
+  return pal;
+}
+const dim = v => '#' + [1, 3, 5].map(i => Math.round(parseInt(v.slice(i, i + 2), 16) * .5 + parseInt('2d2350'.slice(i - 1, i + 1), 16) * .5).toString(16).padStart(2, '0')).join('');   // 夜里颜色变暗
+function houseImage(wx, night, open, lit) {   // 小屋：每种天气的装饰不同
+  return cache[['house', wx, night, open, lit].join()] ||= grid(36, p => {
+    const R = '#ff7f5c', R2 = '#d95c45', wood = '#8a5a3c';
+    p.box(24, 4, 4, 9, '#b8705a'); p.box(8, 17, 20, 17, '#fff1d6'); p.box(8, 31, 20, 3, '#e8cfa4');
+    for (let i = 0; i < 14; i++) p.box(17 - i, 4 + i, 2 + i * 2, 1, i % 4 === 3 ? R2 : R);
+    p.box(15, 24, 6, 10, open ? '#4a2a3e' : wood); if (!open) p.dot(19, 29, Y);
+    if (wx === 'sunny') for (const x of [9, 21]) { p.box(x, 27, 6, 1, wood); for (let i = 0; i < 6; i += 2) { p.dot(x + i, 26, i % 4 ? Y : P); p.dot(x + i + 1, 26, L); } }
+    if (wx === 'summer') for (let x = 13; x < 23; x++) p.box(x, 21, 1, x % 2 ? 3 : 2, x % 4 < 2 ? '#4fb8c9' : W);
+    if (wx === 'rain') { p.box(2, 28, 5, 6, wood); p.box(2, 30, 5, 1, '#5f3d2a'); p.box(2, 27, 5, 1, '#4fbdf0'); }
+    if (wx === 'wind') { p.oval(30, 31, 3.3, 2.7, '#f0913e', '#c9632b'); p.box(30, 27, 1, 2, M); for (const [x, y] of [[12,12],[20,9],[24,15],[9,16],[17,14]]) p.box(x, y, 2, 1, '#ffbf5c'); }
+    if (wx === 'snow') {
+      for (let i = 0; i < 11; i++) for (let x = 17 - i; x < 19 + i; x++) if (i < 8 || (x * 7 + i) % 5 < 11 - i) p.dot(x, 4 + i, W);
+      p.box(24, 3, 4, 2, W); for (let x = 5; x < 32; x += 3) p.dot(x, 18, ['#ff6b6b', Y, '#4fb8c9'][x % 9 / 3 | 0]);
+      if (!open) { p.oval(17.5, 27, 2, 2, M); p.dot(17, 27, '#ff6b6b'); }
+    }
+    p.line(); if (night) p.tint((x, y, v) => dim(v));
+    for (const x of [10, 22]) { p.box(x, 21, 4, 5, lit ? '#ffd469' : night ? '#4a4674' : '#7ac6cf'); p.box(x, 23, 4, 1, lit ? '#e0a63c' : wood); }
+  });
+}
+function treeImage(wx, night) {        // 树冠：开花、结果、变黄、积雪
+  return cache['tree' + wx + night] ||= grid(30, p => {
+    const [d, c, l] = palette(night, wx).tree, f = v => night ? dim(v) : v;
+    p.oval(8, 18, 5.5, 5, c, d); p.oval(21, 18, 5.5, 5, c, d); p.oval(14.5, 14.5, 9.5, 9, c, d, l);
+    const spots = [[8,16],[13,9],[19,12],[15,18],[22,18],[10,21],[18,21]];
+    if (wx === 'sunny') for (const [x, y] of spots) { p.box(x, y, 2, 2, f(P)); p.dot(x, y, f(W)); }
+    if (wx === 'summer') for (const [x, y] of spots) { p.box(x, y, 2, 2, f('#ff4d5e')); p.dot(x, y, f('#ffb0b4')); }
+    if (wx === 'snow') p.tint((x, y) => y < 10 + (x * 5 % 4) ? (night ? '#c3cdea' : W) : 0);
+    p.line();
+  });
+}
+let place = {ground:0, hx:0, tx:0};    // 小屋和树的位置
+function backdrop(night, wx) {  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const k = c.getContext('2d'), box = (x, y, a, b, f) => { k.fillStyle = f; k.fillRect(Math.round(x), Math.round(y), Math.round(a), Math.round(b)); };
+  const pal = palette(night, wx), cloudy = wx === 'rain' || wx === 'snow';
+  const ground = Math.round(h * .7), disc = (x, y, r, f) => { for (let j = -r; j <= r; j++) { const q = Math.round(Math.sqrt(r * r + r - j * j)); box(x - q, y + j, q * 2 + 1, 1, f); } };
+  const band = ground / 4;
+  pal.sky.forEach((f, i) => { box(0, i * band, w, band + 1, f); if (i) for (let x = 0; x < w; x += 2) { box(x, i * band - 1, 1, 1, f); box(x + 1, i * band - 2, x % 4 ? 1 : 0, 1, f); } });
+  const sx = Math.round(w * .78), sy = Math.round(ground * .42);
+  if (wx === 'summer' && !night) for (let i = 0; i < 12; i++) for (let q = 14; q < 18; q++) box(sx + Math.cos(i * Math.PI / 6) * q, sy + Math.sin(i * Math.PI / 6) * q, 1, 1, pal.sun);
+  if (!cloudy) disc(sx, sy, wx === 'summer' && !night ? 11 : 8, pal.sun); if (night && !cloudy) disc(sx + 4, sy - 3, 7, pal.sky[1]);
+  if (night && !cloudy) for (let i = 0; i < w * .4; i++) box(rnd(i) * w, rnd(i + 500) * ground * .7, 1, 1, i % 3 ? '#b9a8d8' : W);
+  const hill = (f, base, amp, f1, ph) => { for (let x = 0; x < w; x++) { const y = base - amp * (Math.sin(x / f1 + ph) * .6 + Math.sin(x / f1 * 2.3 + ph) * .25); box(x, y, 1, h - y, f); } };
+  hill(pal.far, ground - 13, 9, 17, 1); hill(pal.mid, ground - 5, 6, 23, 4);
+  box(0, ground + 2, w, h, pal.near);
+  for (let x = 0; x < w; x++) box(x, ground + 1 - (x * 7 % 5 < 2), 1, 2, pal.lit);
+  for (let i = 0; i < w * .5; i++) { const x = Math.floor(rnd(i) * w), y = ground + 6 + Math.floor(rnd(i + 900) * Math.max(1, h - ground - 6)); box(x, y, 1, 2, pal.lit); box(x + 2, y + 1, 1, 1, pal.dirt);
+    if (wx === 'rain' && i % 9 === 0) { box(x, y, 9, 2, '#8fc3d6'); box(x + 2, y, 4, 1, '#c5e4ec'); }
+    if (wx === 'wind' && i % 3 === 0) box(x + 3, y, 2, 2, i % 2 ? '#e0702f' : '#c94f3a');
+    if ((wx === 'sunny' || wx === 'summer') && i % 5 === 0) { box(x + 5, y - 1, 3, 1, night ? '#c9a7c9' : W); box(x + 6, y - 2, 1, 3, night ? '#c9a7c9' : W); box(x + 6, y - 1, 1, 1, Y); } }
+  return c;
+}
+function resize() {
+  const r = $('scene').getBoundingClientRect(); if (!r.width || !r.height) return;
+  unit = Math.max(2, Math.floor(Math.min(r.width / 72, r.height / 78)));
+  w = Math.ceil(r.width / unit); h = Math.ceil(r.height / unit);
+  cv.width = w; cv.height = h; cv.style.width = w * unit + 'px'; cv.style.height = h * unit + 'px';
+  ctx.imageSmoothingEnabled = false; backs = {};
+  place = {ground:Math.round(h * .7), hx:Math.round(w / 2 - Math.min(w * .325, 78)), tx:Math.round(w / 2 + Math.min(w * .38, 92))};
+  const at = (id, x, y, a, b) => Object.assign($(id).style, {left:x * unit + 'px', top:y * unit + 'px', width:a * unit + 'px', height:b * unit + 'px'});
+  at('house', place.hx - 13, place.ground - 28, 23, 33); at('tree', place.tx - 11, place.ground - 28, Math.min(22, w - place.tx + 10), 33);
+  Object.assign($('pet').style, {width:36 * unit + 'px', height:46 * unit + 'px', top:(feet() - 45) * unit + 'px'});
+}
+const feet = () => Math.min(h - Math.ceil(52 / unit), Math.round(h * .87));
+let bits = [];
+function burst(n) {
+  for (let i = 0; i < n && bits.length < 60; i++) bits.push({x:w / 2 + (Math.random() - .5) * 24, y:feet() - 26, vx:(Math.random() - .5) * 50, vy:-45 - Math.random() * 35, life:.8});
+}
+function float(t, x, y) {
+  const e = document.createElement('span'); e.className = 'float'; e.textContent = t;
+  e.style.left = x - 16 + 'px'; e.style.top = y - 34 + 'px'; $('scene').append(e); setTimeout(() => e.remove(), 800);
+}
+function drawWeather(wx, night, t) {   // 雨滴、雪花、落叶、萤火虫
+  const dot = (x, y, a, b, f) => { ctx.fillStyle = f; ctx.fillRect(Math.round(x), Math.round(y), a, b); }, loop = (v, n) => ((v % n) + n) % n;
+  const n = Math.min(160, w * h / 130);
+  if (wx === 'rain') for (let i = 0; i < n; i++) { const q = loop(rnd(i) * h + t * (90 + i % 4 * 15), h + 6) - 6; dot(loop(rnd(i + 300) * w - q * .15, w), q, 1, 4, night ? '#7f9cc4' : '#dff1f8'); }
+  if (wx === 'snow') for (let i = 0; i < n; i++) dot(loop(rnd(i) * w + Math.sin(t + i) * 4, w), loop(rnd(i + 300) * h + t * (9 + i % 5 * 2), h), i % 4 ? 1 : 2, i % 4 ? 1 : 2, W);
+  if (wx === 'wind') for (let i = 0; i < n / 5; i++) { const x = loop(rnd(i) * w + t * (22 + i % 4 * 7), w + 6) - 4; dot(x, loop(rnd(i + 300) * h + t * 5 + Math.sin(t * 2 + i) * 5, h), 2 + (Math.floor(t * 4 + i) % 2), 2, ['#e0702f','#ffbf5c','#c94f3a'][i % 3]); }
+  if (wx === 'summer' && night) for (let i = 0; i < 14; i++) if (Math.sin(t * 2 + i * 2) > 0) dot(rnd(i) * w + Math.sin(t * .6 + i) * 6, h * (.5 + rnd(i + 300) * .45) + Math.cos(t * .5 + i) * 4, 2, 2, '#e9ff8a');
+}
+let last = 0;
+function frame(now) {
+  requestAnimationFrame(frame);
+  if (!w || now - last < 30) return;   // 每秒约 30 张画面，省电
+  const dt = Math.min(.1, (now - last) / 1000); last = now;
+  const walk = walking(), night = s.sleeping && !walk, busy = Date.now() < actUntil ? act : '', t = now / 1000, st = stage();
+  const wx = s.weather;
+  ctx.drawImage(backs[night + wx] ||= backdrop(night, wx), 0, 0);
+  if (!night || wx === 'rain' || wx === 'snow') for (let i = 0; i < Math.ceil(w / (wx === 'rain' || wx === 'snow' ? 30 : 70)); i++) {                  // 云
+    const x = Math.round((i * 73 + (calm.matches ? 0 : t * (wx === 'wind' ? 9 : 2))) % (w + 30)) - 24, y = Math.round(h * .25) + i * 23 % 14;
+    const dark = wx === 'rain' || night;
+    ctx.fillStyle = dark ? (night ? '#5d6484' : '#c3d0d8') : W; ctx.fillRect(x, y, 18, 4); ctx.fillRect(x + 4, y - 3, 9, 3); ctx.fillStyle = dark ? (night ? '#484f70' : '#a3b5c0') : '#d9f3ee'; ctx.fillRect(x + 2, y + 4, 14, 1);
+  }
+  // 大树和小屋
+  shake = Math.max(0, shake - dt * 1.4);
+  const sway = calm.matches ? 0 : Math.round(Math.sin(t * 34) * shake * 3 + (wx === 'wind' ? Math.sin(t * 2.2) * 1.2 : 0)), {ground, hx, tx} = place;
+  ctx.fillStyle = INK; ctx.fillRect(tx - 3, ground - 11, 6, 16); ctx.fillStyle = night ? '#5c3f46' : '#8a5a3c'; ctx.fillRect(tx - 2, ground - 11, 4, 15);
+  ctx.drawImage(treeImage(wx, night), tx - 15 + sway, ground - 33);
+  const step = walk ? Math.min(1, (Date.now() - walkAt) / WALK_MS) : 1, far = s.home ? step : 1 - step;   // far：0 在草地上，1 在家门口
+  const inside = s.home && !walk;
+  ctx.drawImage(houseImage(wx, night, walk && far > .55, lamp || inside || night || wx === 'rain' || wx === 'snow'), hx - 18, ground - 30);
+  if (!calm.matches && (inside || wx === 'snow' || wx === 'rain' || wx === 'wind')) for (let i = 0; i < 4; i++) {   // 烟囱的烟
+    const q = (t * .25 + i / 4) % 1; ctx.globalAlpha = .75 * (1 - q); ctx.fillStyle = night ? '#a9a3c4' : W;
+    ctx.fillRect(Math.round(hx + 8 + Math.sin(q * 6 + i) * 2 + q * (wx === 'wind' ? 12 : 3)), Math.round(ground - 30 - q * 15), 2 + Math.round(q * 2), 2 + Math.round(q * 2)); ctx.globalAlpha = 1;
+  }
+  const low = Math.min(s.food, s.mood, s.energy) < 20;
+  const cry = s.energy < CRY_BELOW && !night && !busy && !(walk && !s.home), pale = s.energy < WHITE_BELOW;
+  const face = night ? 'sleep' : cry ? 'cry' + (calm.matches ? 0 : Math.floor(t * 3) % 2) : busy === 'eat' ? (t * 5 % 2 < 1 ? 'eat' : 'happy') : busy === 'play' || squash > .3 ? 'happy' : low ? 'sad' : t % 3.7 < .16 ? 'blink' : 'smile';
+  squash = Math.max(0, squash - dt * 5);
+  const breathe = calm.matches ? 0 : Math.round((Math.sin(t * (night ? 1.6 : 3)) + 1) / 2);
+  const sq = Math.round(squash * 5) + breathe;
+  let x = Math.round(w / 2 - 22), y = feet();
+  if (busy === 'play' && !calm.matches) { x += Math.round(Math.sin(t * 5) * 9); y -= Math.round(Math.abs(Math.sin(t * 10)) * 7); }
+  if (walk) {                          // 走路：越走越远，所以越来越小
+    const e = far * far * (3 - 2 * far), size = Math.round(44 - 31 * e), hop = Math.round(Math.abs(Math.sin(t * 9)) * 3 * (1 - e * .6));
+    if (far < .96) ctx.drawImage(petImage(st, face, pale, outfit()), Math.round(w / 2 + (hx - w / 2) * e - size / 2), Math.round(feet() + (ground + 5 - feet()) * e) - size - hop + 1, size, size);
+  } else if (!inside) {
+  ctx.fillStyle = night ? '#1c1838' : '#3a1d33'; ctx.globalAlpha = .28; ctx.fillRect(x + 9, feet() - 2, 26, 3); ctx.globalAlpha = 1;
+  ctx.drawImage(petImage(st, face, pale, outfit()), x - (sq >> 1), y - 43 + sq, 44 + (sq >> 1) * 2, 44 - sq);
+  }
+  if (cry && !walk && !calm.matches) for (let i = 0; i < 6; i++) {                   // 飞出来的眼泪
+    const q = (t * 1.1 + i / 6) % 1, d = i % 2 ? 1 : -1;
+    ctx.fillStyle = '#4fbdf0'; ctx.fillRect(Math.round(w / 2 + d * (9 + q * 13)), Math.round(feet() - (st > 1 ? 22 : 16) - 26 * q + 42 * q * q), 2, 2);
+  }
+  if (busy === 'play' && !walk) { const b = cache.ballC ||= grid(16, p => { ICONS.ball(p); p.line(); });
+    ctx.drawImage(b, Math.round(w / 2 - 8 + Math.sin(t * 5 + .9) * 26), Math.round(feet() - 14 - Math.abs(Math.sin(t * 7)) * 20)); }
+  if (night) { ctx.fillStyle = W; for (let i = 0; i < 3; i++) { const q = (t * .5 + i / 3) % 1, zx = Math.round((inside ? hx + 12 : w / 2 + 14) + q * 12), zy = Math.round((inside ? ground - 18 : feet() - 34) - q * 18), z = 3 + i % 2;
+    ctx.fillRect(zx, zy, z, 1); ctx.fillRect(zx, zy + z, z, 1); for (let j = 1; j < z; j++) ctx.fillRect(zx + z - 1 - j, zy + j, 1, 1); } }
+  drops = drops.filter(d => (d.life -= dt) > 0);                            // 从树上掉下来的东西
+  for (const d of drops) { if (d.y < d.end) { d.y += d.v * dt; if (!calm.matches) d.x += Math.sin(t * 3 + d.p) * 9 * dt + (wx === 'wind' ? 8 * dt : 0); } ctx.fillStyle = INK; ctx.globalAlpha = .35; ctx.fillRect(d.x | 0, (d.y | 0) + 1, 3, 2); ctx.globalAlpha = 1; ctx.fillStyle = d.c; ctx.fillRect(d.x | 0, d.y | 0, 3, 2); }
+  drawWeather(wx, night, calm.matches ? 0 : t);
+  bits = bits.filter(b => (b.life -= dt) > 0);
+  for (const b of bits) { b.vy += 190 * dt; b.x += b.vx * dt; b.y += b.vy * dt; ctx.fillStyle = INK; ctx.fillRect(b.x - 1 | 0, b.y - 1 | 0, 4, 4); ctx.fillStyle = Y; ctx.fillRect(b.x | 0, b.y | 0, 2, 2); }
+}
+
+/* ========== 8. 声音：用代码合成的"哔"声 ========== */
+let audio;
+function beep(notes, len) {
+  if (!s.sound) return;
+  try {
+    audio ||= new (window.AudioContext || window.webkitAudioContext)(); audio.resume().catch(() => {});
+    notes.forEach((f, i) => { const o = audio.createOscillator(), g = audio.createGain(), at = audio.currentTime + i * len;
+      o.type = 'square'; o.frequency.value = f; g.gain.setValueAtTime(.035, at); g.gain.linearRampToValueAtTime(0, at + len);
+      o.connect(g).connect(audio.destination); o.start(at); o.stop(at + len); });
+  } catch {}
+}
+
+/* ========== 9. 把状态显示到界面上 ========== */
+const short = n => n >= 1e8 ? (n / 1e8).toFixed(1) + '亿' : n >= 1e5 ? (n / 1e4).toFixed(1) + '万' : String(Math.floor(n));
+const set = (id, t) => { if ($(id).textContent !== t) $(id).textContent = t; };
+function hint() {
+  if (Date.now() < noteUntil) return note;
+  if (s.home) return '在家里休息，体力恢复得更快';
+  if (s.sleeping) return '睡觉中，体力正在恢复';
+  if (s.energy < WHITE_BELOW) return '它累得脸色发白了，快点“睡觉”';
+  if (s.energy < CRY_BELOW) return '它累哭了，点“睡觉”恢复体力';
+  if (s.food < 25) return '它肚子饿了，喂点东西吧';
+  if (s.mood < 25) return '它有点无聊，陪它玩一会儿吧';
+  if (s.lv === 1) return '点点这颗蛋，收集金币';
+  if (!happy()) return '三项都到 60，点击金币变成 1.5 倍';
+  return fits() < 2 ? WEATHERS[s.weather].tip : '状态和穿着都正好，金币最多';
+}
+function render() {
+  set('name', s.name); set('lv', s.lv + ' 级'); set('gold', short(s.gold));
+  set('xpText', `经验 ${s.xp}/${needXp(s.lv)}`); $('xp').firstChild.style.width = s.xp / needXp(s.lv) * 100 + '%';
+  for (const k of ['food','mood','energy']) { set(k + 'N', String(Math.round(s[k]))); $(k + 'B').style.width = s[k] + '%'; $(k + 'B').className = s[k] < 20 ? 'low' : ''; }
+  set('wxN', WEATHERS[s.weather].name); if ($('wxI').dataset.w !== s.weather) { $('wxI').dataset.w = s.weather; $('wxI').src = icon(s.weather); }
+  const b = $('bSleep').lastElementChild, t = s.sleeping ? '叫醒' : '睡觉'; if (b.textContent !== t) b.textContent = t;
+  const line = $('say').firstElementChild, q = hint(); if (line.textContent !== q) line.textContent = q;
+  document.querySelectorAll('.buy[data-cost]').forEach(e => e.disabled = s.gold < +e.dataset.cost);
+}
+const row = (o, title, text, cost) => `<div class="row"><img src="${icon(o.icon)}" alt=""><div>${title}<p>${text}</p></div><button class="buy" data-cost="${cost}">${short(cost)} 金币</button></div>`;
+function openFeed() {
+  const l = $('feed').querySelector('.list');
+  l.innerHTML = FOODS.map(f => row(f, f.name, `<span>饱食 +${f.food}</span> <span>心情 +${f.mood}</span> <span>经验 +${f.xp}</span>`, f.cost)).join('');
+  l.querySelectorAll('.buy').forEach((b, i) => b.onclick = () => feed(FOODS[i]));
+  render(); $('feed').open || $('feed').showModal();
+}
+function openShop() {
+  const l = $('shop').querySelector('.list');
+  l.innerHTML = UPGRADES.map(u => row(u, `${u.name} ${s[u.key]} 级`, u.text(s[u.key]), price(u))).join('');
+  l.querySelectorAll('.buy').forEach((b, i) => b.onclick = () => { buy(UPGRADES[i]); openShop(); l.querySelectorAll('.buy')[i].focus(); });
+  render(); $('shop').open || $('shop').showModal();
+}
+function openCloset() {                // 适合现在天气的衣服排最前面
+  const st = stage(), keys = Object.keys(CLOTHES).sort((a, b) => (CLOTHES[b].wx === s.weather) - (CLOTHES[a].wx === s.weather)), f = fits();
+  $('look').querySelector('img').src = petImage(st, 'smile', false, outfit()).toDataURL();
+  $('look').querySelector('p').textContent = `现在是${WEATHERS[s.weather].name}。` + (f ? `穿对了 ${f} 件，点击金币 +${f * FIT_BONUS * 100}%。` : `每穿对一件，点击金币 +${FIT_BONUS * 100}%。`);
+  $('bAuto').textContent = s.autoWear ? '自动换装：开' : '自动换装：关';
+  $('clothes').innerHTML = keys.map(k => {
+    const c = CLOTHES[k], own = k in s.closet, n = own ? s.closet[k] : c.dye, on = s[c.slot] === k;
+    return `<div class="${c.wx === s.weather ? 'fit' : ''}"><img src="${petImage(st, 'smile', false, [[k, n]]).toDataURL()}" alt="">${c.name}<p>适合${WEATHERS[c.wx].name}</p>` +
+      (own ? `<div class="dye">${DYES.map((d, i) => `<button data-k="${k}" data-dye="${i}" style="--c:${d[0]}" aria-label="${c.name}换成${d[2]}色" aria-pressed="${i === n}"><i></i></button>`).join('')}</div><button class="plain" data-k="${k}" data-on="1">${on ? '脱下' : '穿上'}</button>`
+           : `<button class="buy" data-k="${k}" data-cost="${c.cost}">${c.cost} 金币</button>`) + '</div>';
+  }).join('');
+  render(); $('closet').open || $('closet').showModal();
+}
+$('clothes').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const k = b.dataset.k, slot = CLOTHES[k].slot;
+  if (b.dataset.cost) { if (s.gold < CLOTHES[k].cost) return; s.gold -= CLOTHES[k].cost; s.closet[k] = CLOTHES[k].dye; s[slot] = k; beep([784,1047], .07); }
+  else if (b.dataset.dye) { s.closet[k] = +b.dataset.dye; s[slot] = k; }
+  else s[slot] = s[slot] === k ? '' : k;
+  done(); openCloset();
+  $('clothes').querySelector(`[data-k="${k}"]` + (b.dataset.dye ? `[data-dye="${b.dataset.dye}"]` : '[data-on]'))?.focus({preventScroll:true});
+};
+$('bAuto').onclick = () => { s.autoWear = !s.autoWear; dressUp(); done(); openCloset(); };
+function openBook() {
+  $('stages').innerHTML = STAGES.map((t, i) => { const got = i <= stage();
+    return `<div><img class="${got ? '' : 'hid'}" src="${petImage(i, 'smile').toDataURL()}" alt="">${got ? t.name : '？？？'}<p>${t.lv} 级${i ? '进化' : '开始'}</p></div>`; }).join('');
+  $('book').showModal();
+}
+
+/* ========== 10. 按钮接线，然后开始游戏 ========== */
+$('pet').addEventListener('pointerdown', e => { const r = $('scene').getBoundingClientRect(); tap(e.clientX - r.left, e.clientY - r.top); });
+$('pet').addEventListener('click', e => { if (e.detail === 0) tap(w * unit / 2, (feet() - 30) * unit); });   // 键盘操作
+$('scene').addEventListener('contextmenu', e => e.preventDefault());
+$('tree').onclick = shakeTree; $('house').onclick = knock;
+$('bFeed').onclick = openFeed; $('bPlay').onclick = play; $('bSleep').onclick = sleep; $('bShop').onclick = openShop; $('bBook').onclick = openBook; $('bWear').onclick = openCloset;
+const soundText = () => $('bSound').textContent = s.sound ? '声音：开' : '声音：关';
+$('bSet').onclick = () => { $('newName').value = s.name; soundText(); $('set').showModal(); };
+$('bSound').onclick = () => { s.sound = !s.sound; soundText(); done(); };
+$('bName').onclick = () => { s.name = $('newName').value.trim().slice(0, 6) || s.name; $('set').close(); say(`以后就叫${s.name}啦！`); done(); };
+document.querySelectorAll('.x,.x2').forEach(b => b.onclick = () => b.closest('dialog').close());
+document.querySelectorAll('dialog:not(#evo)').forEach(d => d.addEventListener('click', e => { if (e.target === d) { const r = d.getBoundingClientRect(); if (e.clientY < r.top || e.clientY > r.bottom || e.clientX < r.left || e.clientX > r.right) d.close(); } }));
+document.querySelectorAll('[data-icon]').forEach(i => i.src = icon(i.dataset.icon));
+
+if (load()) away();
+stageShown = stage();
+const ro = new ResizeObserver(resize); ro.observe($('scene')); resize(); render();
+requestAnimationFrame(frame);
+setInterval(() => { if (!document.hidden) { pass(1); render(); } }, 1000);          // 每秒：时间流逝
+setInterval(() => { if (!document.hidden) { save(); pushCloud(); } }, 5000);        // 每 5 秒：存档
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { save(); pushCloud(); }
+  else { away(); render(); pullCloud(); }
+});
+addEventListener('pagehide', () => { if (!document.hidden) save(); });
+startCloud().catch(() => {});
+}
+</script>
+</body>
+</html>
